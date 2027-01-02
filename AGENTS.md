@@ -11,12 +11,13 @@ eXeLearning.
 - This project is a **static Vite + TypeScript web app**. Do not add a
   backend, server-side session storage, server-side secrets, or refresh-token
   flow.
-- The "treat `.elpx` as binary, do not unzip" rule has **one** narrow
-  exception: extracting `screenshot.png` after a successful save in order to
-  push it as a custom OneDrive thumbnail. The dedicated
-  `src/elpx/zip-extract.ts` reader only walks the central directory and
-  decompresses a single named entry — it never reads `content.xml`,
-  `content.dtd`, anything inside `idevices/`, or any HTML.
+- Packages are **read, never rewritten**. Two places open an `.elpx`:
+  - The preview (`src/elpx/zip-reader.ts`) extracts it in the browser with
+    `fflate`, within limits on compressed size, entry count and decompressed
+    size. The Service Worker (`public/runtime/sw.js`) serves the entries to a
+    sandboxed iframe. It only needs `index.html`.
+  - `src/elpx/zip-extract.ts` reads the single entry `screenshot.png` after a
+    save, to push it as the OneDrive thumbnail.
 - The app is published at:
   ```text
   https://exelearning.github.io/onedrive-exelearning/
@@ -32,8 +33,11 @@ eXeLearning.
   Microsoft identity platform using PKCE.
 - Use English for source code, identifiers, comments, documentation, and
   first-version UI strings.
-- Keep `.elpx` files as **binary files**. Do not inspect, parse, patch,
-  unzip, regenerate, or edit internals such as `content.xml`.
+- Saving is a passthrough: the bytes the editor exports go to OneDrive
+  unchanged. Do not parse, patch or regenerate `content.xml`.
+- Package content is untrusted. Every entry path goes through
+  `normalizeEntryPath` (`src/elpx/paths.ts`); keep the limits in
+  `zip-reader.ts` and the sandbox in `iframe-renderer.ts`.
 - Do not implement a new editor. The editor is the existing eXeLearning
   static editor installed under `public/editor/`.
 - Do not commit downloaded or built editor files. `public/editor/` should
@@ -65,6 +69,7 @@ eXeLearning.
 - Before submitting changes, run:
   ```sh
   npm ci
+  npm run ci          # Biome lint + format, as CI runs it (npm run check:fix applies fixes)
   npm run typecheck
   npm test
   npm run build
@@ -174,7 +179,8 @@ eXeLearning.
   - "Sign in with Microsoft" button
   - OneDrive picker button (enabled after sign-in)
   - editor installation diagnostics
-- `/open` opens a OneDrive item by `itemId` (and optional `driveId`).
+- `/open` opens a OneDrive item by `itemId` (and optional `driveId`). It shows
+  the preview; `&mode=editor` goes straight to the editor.
 - `/create` creates a new `.elpx` in `folderId` (or the user's drive root).
 
 ## Repository structure
@@ -185,10 +191,11 @@ eXeLearning.
 ├── LICENSE
 ├── Makefile
 ├── package.json
+├── biome.json
 ├── vite.config.ts
 ├── index.html
 ├── .env.example
-├── .github/workflows/deploy.yml
+├── .github/workflows/        # ci.yml, deploy.yml, check-editor-releases.yml
 ├── public/
 │   ├── auth-callback.html
 │   ├── editor/
@@ -199,12 +206,12 @@ eXeLearning.
 └── src/
     ├── main.ts
     ├── config.ts
-    ├── pages/
-    ├── auth/
-    ├── onedrive/
-    ├── editor/
-    ├── elpx/
-    ├── sw/
+    ├── pages/                # one module per route; open.ts picks viewer or editor
+    ├── auth/                 # PKCE and token client
+    ├── onedrive/             # Graph client, picker, download, upload, thumbnail
+    ├── editor/               # editor iframe and postMessage protocol
+    ├── elpx/                 # package reading, validation, viewer session
+    ├── sw/                   # Service Worker client
     └── ui/
 ```
 
